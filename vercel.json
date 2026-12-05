@@ -5,7 +5,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://REPLACE_WITH_YOUR_RENDER_APP.onrender.com/api/$1"
+      "destination": "https://carebridge-v1.onrender.com"
     },
     {
       "source": "/(.*)",
