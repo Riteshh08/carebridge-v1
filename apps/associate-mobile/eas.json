@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://carebridge-v1.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://carebridge-v1.onrender.com/api/v1"
       }
     },
     "production": {
@@ -18,7 +18,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://REPLACE_WITH_YOUR_RENDER_APP.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_BASE_URL": "https://carebridge-v1.onrender.com/api/v1"
       }
     }
   }
