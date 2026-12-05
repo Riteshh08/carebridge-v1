@@ -158,7 +158,16 @@ export async function familyFetch<T>(
 
   const payload = (await res.json().catch(() => null)) as ApiResponse<T> | null;
   if (!res.ok || (payload && !payload.success)) {
-    const msg = payload && !payload.success ? payload.error.message : `HTTP ${res.status}`;
+    let msg = payload && !payload.success ? payload.error.message : `HTTP ${res.status}`;
+    if (payload && !payload.success && Array.isArray(payload.error.details) && payload.error.details.length > 0) {
+      const detailText = payload.error.details
+        .map((d: { field?: string; message?: string }) =>
+          d.field ? `${d.field}: ${d.message ?? ''}` : (d.message ?? '')
+        )
+        .filter(Boolean)
+        .join('; ');
+      if (detailText) msg = `${msg} (${detailText})`;
+    }
     const code = payload && !payload.success ? payload.error.code : 'HTTP_ERROR';
     throw new FamilyApiError(msg, res.status, code);
   }

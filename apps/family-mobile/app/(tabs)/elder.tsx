@@ -52,10 +52,13 @@ export default function ElderlyPersonHubScreen() {
   const { selectedFamilyMemberId, setSelectedFamilyMemberId } = useFamilyUiStore();
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'CARE_PLAN' | 'VITALS'>('PROFILE');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
   const [newMember, setNewMember] = useState({
     fullName: '',
     age: '72',
+    gender: 'FEMALE' as 'FEMALE' | 'MALE' | 'OTHER',
     relationshipToCustomer: 'Mother',
     localEmergencyContactName: '',
     localEmergencyContactPhone: '',
@@ -88,46 +91,111 @@ export default function ElderlyPersonHubScreen() {
   });
 
   const createMemberMutation = useMutation({
-    mutationFn: () =>
-      familyFetch('/family-members', {
+    mutationFn: async () => {
+      const cleanName = newMember.fullName.trim();
+      const parsedAge = Number(newMember.age);
+      const cleanEmergencyName = newMember.localEmergencyContactName.trim();
+      const cleanPhone = newMember.localEmergencyContactPhone.replace(/[\s-]/g, '');
+      const cleanAddress = newMember.addressLine1.trim();
+      const cleanLocality = newMember.locality.trim();
+      const cleanPincode = newMember.pincode.trim();
+
+      if (cleanName.length < 2) {
+        throw new Error('Parent full name must be at least 2 characters.');
+      }
+      if (!Number.isInteger(parsedAge) || parsedAge < 50 || parsedAge > 120) {
+        throw new Error('Age must be a whole number between 50 and 120.');
+      }
+      if (cleanEmergencyName.length < 2) {
+        throw new Error('Local neighbor / emergency contact name is required.');
+      }
+      if (!/^(\+91)?[6-9]\d{9}$/.test(cleanPhone)) {
+        throw new Error('Enter a valid 10-digit Indian mobile number (or +91XXXXXXXXXX).');
+      }
+      if (cleanAddress.length < 5) {
+        throw new Error('Pune street address must be at least 5 characters.');
+      }
+      if (cleanLocality.length < 2) {
+        throw new Error('Locality (e.g. Kothrud, Baner) is required.');
+      }
+      if (!/^[1-9]\d{5}$/.test(cleanPincode)) {
+        throw new Error('Enter a valid 6-digit Pune pincode (e.g. 411038).');
+      }
+
+      return familyFetch<FamilyMemberDetail>('/family-members', {
         method: 'POST',
         body: {
-          fullName: newMember.fullName,
-          age: Number(newMember.age),
-          gender: 'FEMALE',
-          relationshipToCustomer: newMember.relationshipToCustomer,
+          fullName: cleanName,
+          age: parsedAge,
+          gender: newMember.gender,
+          relationshipToCustomer: newMember.relationshipToCustomer.trim() || 'Parent',
           mobilityLevel: 'ASSISTED',
-          localEmergencyContactName: newMember.localEmergencyContactName,
-          localEmergencyContactPhone: newMember.localEmergencyContactPhone,
-          medicalConditionsSummary: newMember.medicalConditionsSummary || undefined,
+          localEmergencyContactName: cleanEmergencyName,
+          localEmergencyContactPhone: cleanPhone.startsWith('+91') ? cleanPhone : `+91${cleanPhone}`,
+          medicalConditionsSummary: newMember.medicalConditionsSummary.trim() || undefined,
           primaryAddress: {
             label: 'Pune Home',
-            addressLine1: newMember.addressLine1,
-            locality: newMember.locality,
+            addressLine1: cleanAddress,
+            locality: cleanLocality,
             city: 'Pune',
             state: 'Maharashtra',
-            pincode: newMember.pincode,
-            latitude: Number(newMember.latitude),
-            longitude: Number(newMember.longitude),
+            pincode: cleanPincode,
+            latitude: Number(newMember.latitude) || 18.5074,
+            longitude: Number(newMember.longitude) || 73.8077,
             isPrimary: true,
           },
         },
-      }),
-    onSuccess: () => {
+      });
+    },
+    onMutate: () => setFormError(null),
+    onSuccess: (created) => {
       void qc.invalidateQueries({ queryKey: ['family-members'] });
+      if (created?.id) {
+        setSelectedFamilyMemberId(created.id);
+      }
+      setNewMember({
+        fullName: '',
+        age: '72',
+        gender: 'FEMALE',
+        relationshipToCustomer: 'Mother',
+        localEmergencyContactName: '',
+        localEmergencyContactPhone: '',
+        addressLine1: '',
+        locality: 'Kothrud',
+        pincode: '411038',
+        latitude: '18.5074',
+        longitude: '73.8077',
+        medicalConditionsSummary: '',
+      });
+      setGpsStatus(null);
+      setFormError(null);
       setShowAddForm(false);
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : 'Unable to save elderly profile.');
     },
   });
 
   const fillCurrentGps = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return;
-    const pos = await Location.getCurrentPositionAsync({});
-    setNewMember((p) => ({
-      ...p,
-      latitude: pos.coords.latitude.toFixed(6),
-      longitude: pos.coords.longitude.toFixed(6),
-    }));
+    setGpsStatus(null);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setGpsStatus('Location permission denied. Using default Pune coordinates.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setNewMember((p) => ({
+        ...p,
+        latitude: pos.coords.latitude.toFixed(6),
+        longitude: pos.coords.longitude.toFixed(6),
+      }));
+      setGpsStatus(
+        `GPS updated (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+      );
+    } catch {
+      setGpsStatus('Could not fetch GPS right now. Using Pune coordinates.');
+    }
   };
 
   return (
@@ -185,6 +253,31 @@ export default function ElderlyPersonHubScreen() {
             value={newMember.age}
             onChangeText={(v) => setNewMember({ ...newMember, age: v })}
           />
+          <View style={styles.memberSwitchRow}>
+            {(['FEMALE', 'MALE', 'OTHER'] as const).map((g) => (
+              <Pressable
+                key={g}
+                onPress={() =>
+                  setNewMember({
+                    ...newMember,
+                    gender: g,
+                    relationshipToCustomer: g === 'MALE' ? 'Father' : g === 'FEMALE' ? 'Mother' : 'Parent',
+                  })
+                }
+                style={[styles.chip, newMember.gender === g && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, newMember.gender === g && styles.chipTextActive]}>
+                  {g}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            style={styles.input}
+            placeholder="Relationship (e.g. Mother, Father)"
+            value={newMember.relationshipToCustomer}
+            onChangeText={(v) => setNewMember({ ...newMember, relationshipToCustomer: v })}
+          />
           <TextInput
             style={styles.input}
             placeholder="Local Neighbor / Relative Name"
@@ -193,14 +286,14 @@ export default function ElderlyPersonHubScreen() {
           />
           <TextInput
             style={styles.input}
-            placeholder="Local Emergency Phone (+91...)"
+            placeholder="Local Emergency Phone (10 digits or +91...)"
             keyboardType="phone-pad"
             value={newMember.localEmergencyContactPhone}
             onChangeText={(v) => setNewMember({ ...newMember, localEmergencyContactPhone: v })}
           />
           <TextInput
             style={styles.input}
-            placeholder="Pune Street Address"
+            placeholder="Pune Street Address (min 5 chars)"
             value={newMember.addressLine1}
             onChangeText={(v) => setNewMember({ ...newMember, addressLine1: v })}
           />
@@ -210,14 +303,40 @@ export default function ElderlyPersonHubScreen() {
             value={newMember.locality}
             onChangeText={(v) => setNewMember({ ...newMember, locality: v })}
           />
+          <TextInput
+            style={styles.input}
+            placeholder="Pune Pincode (e.g. 411038)"
+            keyboardType="number-pad"
+            value={newMember.pincode}
+            onChangeText={(v) => setNewMember({ ...newMember, pincode: v })}
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Medical Conditions (optional)"
+            value={newMember.medicalConditionsSummary}
+            onChangeText={(v) => setNewMember({ ...newMember, medicalConditionsSummary: v })}
+          />
           <PrimaryButton label="Use Current GPS Coordinates" variant="outline" onPress={fillCurrentGps} />
+          {gpsStatus && <Text style={styles.meta}>{gpsStatus}</Text>}
+          {formError && (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{formError}</Text>
+            </View>
+          )}
           <PrimaryButton
             label="Save Elderly Profile"
             loading={createMemberMutation.isPending}
             onPress={() => createMemberMutation.mutate()}
           />
           {member && (
-            <PrimaryButton label="Cancel" variant="outline" onPress={() => setShowAddForm(false)} />
+            <PrimaryButton
+              label="Cancel"
+              variant="outline"
+              onPress={() => {
+                setFormError(null);
+                setShowAddForm(false);
+              }}
+            />
           )}
         </WarmCard>
       ) : activeTab === 'PROFILE' ? (
@@ -326,7 +445,7 @@ export default function ElderlyPersonHubScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 14, paddingBottom: 32 },
-  memberSwitchRow: { gap: 8 },
+  memberSwitchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     borderRadius: 999,
     borderWidth: 1,
@@ -366,5 +485,15 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: COLORS.white,
     fontSize: 14,
+  },
+  errorBanner: {
+    backgroundColor: COLORS.dangerBg,
+    borderRadius: 10,
+    padding: 10,
+  },
+  errorText: {
+    color: COLORS.danger,
+    fontSize: 13,
+    fontWeight: '600',
   },
 });
