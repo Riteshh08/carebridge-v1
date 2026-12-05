@@ -1,0 +1,53 @@
+name: CareBridge CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Validate, Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma Schema & Generate Client
+        env:
+          DATABASE_URL: mysql://carebridge_app:carebridge_app_dev@localhost:3306/carebridge
+        run: |
+          pnpm --filter @carebridge/backend prisma:validate
+          pnpm --filter @carebridge/backend prisma:generate
+
+      - name: Build packages, backend, and admin-web
+        run: pnpm build
+
+      - name: Typecheck entire monorepo
+        run: pnpm typecheck
+
+      - name: Lint entire monorepo
+        run: pnpm lint
+
+      - name: Run all unit & integration tests
+        run: pnpm test

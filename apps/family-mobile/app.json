@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "CareBridge Family",
+    "slug": "carebridge-family",
+    "scheme": "carebridge-family",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "CareBridge uses your location only when tagging your parent's Pune residence or triggering an SOS alert."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F766E"
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.carebridge.family"
+    },
+    "android": {
+      "package": "in.carebridge.family",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    }
+  }
+}

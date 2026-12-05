@@ -1,0 +1,1056 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  CUSTOMER
+  ASSOCIATE
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum MobilityLevel {
+  INDEPENDENT
+  ASSISTED
+  WHEELCHAIR
+  BEDRIDDEN
+}
+
+enum AssociateVerificationStatus {
+  PENDING
+  DOCUMENTS_SUBMITTED
+  UNDER_REVIEW
+  POLICE_VERIFIED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum VerificationDocumentType {
+  AADHAAR
+  PAN
+  POLICE_CLEARANCE
+  NURSING_CERT
+  FIRST_AID_CERT
+  SELFIE
+}
+
+enum DocumentReviewStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum CarePackType {
+  SINGLE_VISIT
+  MONTHLY_2_VISITS
+  MONTHLY_3_VISITS
+}
+
+enum CarePlanStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum VisitSlotWindow {
+  MORNING_8_11
+  MIDDAY_11_14
+  AFTERNOON_14_17
+  EVENING_17_20
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  PENDING_REVIEW
+  ASSIGNED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED_BY_CUSTOMER
+  CANCELLED_BY_ADMIN
+  REJECTED_BY_ASSOCIATE
+  REFUNDED
+}
+
+enum VisitStatus {
+  SCHEDULED
+  ASSIGNED
+  EN_ROUTE
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  ESCALATED
+}
+
+enum VisitLocationEventType {
+  CHECK_IN
+  CHECK_OUT
+  SOS_PING
+}
+
+enum MedicationIntakeStatus {
+  TAKEN
+  MISSED
+  REFUSED
+  REFILL_NEEDED
+  HELD_PER_FAMILY
+}
+
+enum SosSeverity {
+  HIGH
+  CRITICAL
+}
+
+enum SosStatus {
+  TRIGGERED
+  LOCAL_CONTACT_NOTIFIED
+  FAMILY_NOTIFIED
+  OPS_ESCALATED
+  EMERGENCY_SERVICES
+  RESOLVED
+  FALSE_ALARM
+}
+
+enum NotificationChannel {
+  PUSH
+  SMS
+  VOICE
+  EMAIL
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum AiRequestStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum AiReviewDecision {
+  APPROVED
+  EDITED_AND_APPROVED
+  REJECTED
+}
+
+// ============================================================================
+// 1. ACCOUNT & SECURITY
+// ============================================================================
+
+model User {
+  id           String        @id @default(uuid()) @db.Char(36)
+  email        String        @unique @db.VarChar(191)
+  phone        String        @unique @db.VarChar(20)
+  passwordHash String        @db.VarChar(255)
+  fullName     String        @db.VarChar(120)
+  role         UserRole
+  status       AccountStatus @default(ACTIVE)
+  city         String        @default("Pune") @db.VarChar(64)
+  lastLoginAt  DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  sessions                  UserSession[]
+  refreshTokens             RefreshToken[]
+  consents                  ConsentRecord[]
+  auditLogs                 AuditLog[]                 @relation("AuditActor")
+  customerProfile           CustomerProfile?
+  associateProfile          AssociateProfile?
+  reviewedAssociateDocs     AssociateDocument[]        @relation("DocReviewer")
+  reviewedVerifications     AssociateVerification[]    @relation("VerificationReviewer")
+  bookingStatusChanges      BookingStatusHistory[]     @relation("BookingStatusChangedBy")
+  bookingAssignmentsMade    BookingAssignment[]        @relation("BookingAssignedBy")
+  visitNotesAuthored        VisitNote[]                @relation("VisitNoteAuthor")
+  visitPhotosUploaded       VisitPhoto[]               @relation("VisitPhotoUploader")
+  locationOverridesApproved VisitLocation[]            @relation("LocationAdminOverride")
+  vitalRecordsRecorded      VitalRecord[]              @relation("VitalRecordedBy")
+  medicationRecordsLogged   MedicationRecord[]         @relation("MedicationRecordedBy")
+  sosEventsTriggered        SosEvent[]                 @relation("SosTriggeredBy")
+  sosEventsResolved         SosEvent[]                 @relation("SosResolvedBy")
+  sosAcknowledgements       SosAcknowledgement[]       @relation("SosAcknowledgedBy")
+  refundsInitiated          Refund[]                   @relation("RefundInitiatedBy")
+  notifications             Notification[]
+  notificationPreference    NotificationPreference?
+  deviceTokens              DeviceToken[]
+  aiRequestsInitiated       AiRequest[]                @relation("AiRequestedBy")
+  aiReviewsPerformed        AiReviewRecord[]           @relation("AiReviewer")
+
+  @@index([role, status, deletedAt])
+  @@index([city, role])
+  @@map("users")
+}
+
+model UserSession {
+  id         String    @id @default(uuid()) @db.Char(36)
+  userId     String    @db.Char(36)
+  deviceInfo String?   @db.VarChar(255)
+  ipAddress  String?   @db.VarChar(64)
+  userAgent  String?   @db.VarChar(512)
+  isActive   Boolean   @default(true)
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, isActive, expiresAt])
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Char(36)
+  userId            String    @db.Char(36)
+  sessionId         String?   @db.Char(36)
+  tokenHash         String    @unique @db.Char(64)
+  familyId          String    @db.Char(36)
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?   @db.Char(36)
+  createdAt         DateTime  @default(now())
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session UserSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, expiresAt])
+  @@index([familyId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+model ConsentRecord {
+  id          String    @id @default(uuid()) @db.Char(36)
+  userId      String    @db.Char(36)
+  consentType String    @db.VarChar(64)
+  version     String    @db.VarChar(32)
+  accepted    Boolean   @default(true)
+  ipAddress   String?   @db.VarChar(64)
+  userAgent   String?   @db.VarChar(512)
+  acceptedAt  DateTime  @default(now())
+  revokedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType, accepted])
+  @@map("consent_records")
+}
+
+model AuditLog {
+  id           String    @id @default(uuid()) @db.Char(36)
+  actorUserId  String?   @db.Char(36)
+  actorRole    UserRole?
+  action       String    @db.VarChar(100)
+  entityType   String    @db.VarChar(64)
+  entityId     String    @db.VarChar(64)
+  metadataJson Json?
+  ipAddress    String?   @db.VarChar(64)
+  requestId    String?   @db.VarChar(64)
+  createdAt    DateTime  @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// 2. CUSTOMER & FAMILY
+// ============================================================================
+
+model CustomerProfile {
+  id                      String    @id @default(uuid()) @db.Char(36)
+  userId                  String    @unique @db.Char(36)
+  emergencyAlternatePhone String?   @db.VarChar(20)
+  billingName             String?   @db.VarChar(150)
+  billingGstin            String?   @db.VarChar(20)
+  preferredLanguage       String    @default("English") @db.VarChar(40)
+  notes                   String?   @db.Text
+  deletedAt               DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyMembers FamilyMember[]
+  addresses     CustomerAddress[]
+  carePlans     CarePlan[]
+  bookings      Booking[]
+  payments      Payment[]
+  invoices      Invoice[]
+
+  @@index([deletedAt])
+  @@map("customer_profiles")
+}
+
+model FamilyMember {
+  id                            String        @id @default(uuid()) @db.Char(36)
+  customerId                    String        @db.Char(36)
+  preferredAssociateId          String?       @db.Char(36)
+  fullName                      String        @db.VarChar(120)
+  age                           Int
+  gender                        Gender
+  relationshipToCustomer        String        @db.VarChar(60)
+  mobilityLevel                 MobilityLevel @default(ASSISTED)
+  localEmergencyContactName     String        @db.VarChar(120)
+  localEmergencyContactPhone    String        @db.VarChar(20)
+  localEmergencyContactRelation String?       @db.VarChar(60)
+  primaryPhysicianName          String?       @db.VarChar(120)
+  primaryPhysicianPhone         String?       @db.VarChar(20)
+  medicalConditionsSummary      String?       @db.Text
+  allergies                     Json?
+  preferredLanguage             String        @default("Marathi") @db.VarChar(40)
+  deletedAt                     DateTime?
+  createdAt                     DateTime      @default(now())
+  updatedAt                     DateTime      @updatedAt
+
+  customer           CustomerProfile    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  preferredAssociate AssociateProfile?  @relation("PreferredAssociate", fields: [preferredAssociateId], references: [id], onDelete: SetNull)
+  addresses          CustomerAddress[]
+  carePlans          CarePlan[]
+  bookings           Booking[]
+  visits             Visit[]
+  vitalRecords       VitalRecord[]
+  medicationRecords  MedicationRecord[]
+  sosEvents          SosEvent[]
+
+  @@index([customerId, deletedAt])
+  @@index([preferredAssociateId])
+  @@map("family_members")
+}
+
+model CustomerAddress {
+  id             String    @id @default(uuid()) @db.Char(36)
+  customerId     String    @db.Char(36)
+  familyMemberId String?   @db.Char(36)
+  label          String    @default("Parent Residence") @db.VarChar(60)
+  addressLine1   String    @db.VarChar(200)
+  addressLine2   String?   @db.VarChar(200)
+  locality       String    @db.VarChar(100)
+  city           String    @default("Pune") @db.VarChar(64)
+  state          String    @default("Maharashtra") @db.VarChar(64)
+  pincode        String    @db.VarChar(10)
+  latitude       Decimal   @db.Decimal(10, 7)
+  longitude      Decimal   @db.Decimal(10, 7)
+  accessNotes    String?   @db.Text
+  isPrimary      Boolean   @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  customer     CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  familyMember FamilyMember?   @relation(fields: [familyMemberId], references: [id], onDelete: SetNull)
+  bookings     Booking[]
+
+  @@index([customerId, isPrimary, deletedAt])
+  @@index([familyMemberId, isPrimary])
+  @@index([city, locality])
+  @@map("customer_addresses")
+}
+
+// ============================================================================
+// 3. ASSOCIATE & VERIFICATION
+// ============================================================================
+
+model AssociateProfile {
+  id                    String                      @id @default(uuid()) @db.Char(36)
+  userId                String                      @unique @db.Char(36)
+  verificationStatus    AssociateVerificationStatus @default(PENDING)
+  isAvailableForWork    Boolean                     @default(false)
+  preferredAreas        Json
+  languagesSpoken       Json
+  specializations       Json
+  yearsExperience       Int                         @default(0)
+  bio                   String?                     @db.Text
+  policeVerificationRef String?                     @db.VarChar(100)
+  ratingAverage         Decimal                     @default(0.00) @db.Decimal(3, 2)
+  completedVisitsCount  Int                         @default(0)
+  deletedAt             DateTime?
+  createdAt             DateTime                    @default(now())
+  updatedAt             DateTime                    @updatedAt
+
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents          AssociateDocument[]
+  availabilities     AssociateAvailability[]
+  verifications      AssociateVerification[]
+  preferredForElders FamilyMember[]          @relation("PreferredAssociate")
+  bookingAssignments BookingAssignment[]
+  visits             Visit[]
+
+  @@index([verificationStatus, isAvailableForWork, deletedAt])
+  @@map("associate_profiles")
+}
+
+model AssociateDocument {
+  id              String                   @id @default(uuid()) @db.Char(36)
+  associateId     String                   @db.Char(36)
+  docType         VerificationDocumentType
+  storageKey      String                   @db.VarChar(300)
+  mimeType        String                   @db.VarChar(100)
+  fileSizeBytes   Int
+  status          DocumentReviewStatus     @default(PENDING)
+  rejectionReason String?                  @db.VarChar(300)
+  uploadedAt      DateTime                 @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?                  @db.Char(36)
+
+  associate  AssociateProfile @relation(fields: [associateId], references: [id], onDelete: Cascade)
+  reviewedBy User?            @relation("DocReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([associateId, docType, status])
+  @@map("associate_documents")
+}
+
+model AssociateAvailability {
+  id           String    @id @default(uuid()) @db.Char(36)
+  associateId  String    @db.Char(36)
+  dayOfWeek    Int?
+  overrideDate DateTime? @db.Date
+  startTime    String    @db.VarChar(8)
+  endTime      String    @db.VarChar(8)
+  isAvailable  Boolean   @default(true)
+  note         String?   @db.VarChar(200)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  associate AssociateProfile @relation(fields: [associateId], references: [id], onDelete: Cascade)
+
+  @@index([associateId, dayOfWeek])
+  @@index([associateId, overrideDate])
+  @@map("associate_availabilities")
+}
+
+model AssociateVerification {
+  id                   String                      @id @default(uuid()) @db.Char(36)
+  associateId          String                      @db.Char(36)
+  stage                String                      @db.VarChar(64)
+  status               AssociateVerificationStatus
+  policeClearanceRef   String?                     @db.VarChar(100)
+  reviewedById         String?                     @db.Char(36)
+  reviewNotes          String?                     @db.Text
+  decidedAt            DateTime?
+  createdAt            DateTime                    @default(now())
+
+  associate  AssociateProfile @relation(fields: [associateId], references: [id], onDelete: Cascade)
+  reviewedBy User?            @relation("VerificationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([associateId, createdAt])
+  @@index([status, createdAt])
+  @@map("associate_verifications")
+}
+
+// ============================================================================
+// 4. CARE SERVICES & PLANS
+// ============================================================================
+
+model CareService {
+  id              String       @id @default(uuid()) @db.Char(36)
+  code            String       @unique @db.VarChar(64)
+  name            String       @db.VarChar(150)
+  description     String       @db.Text
+  carePackType    CarePackType
+  visitsIncluded  Int          @default(1)
+  durationMinutes Int
+  basePrice       Decimal      @db.Decimal(10, 2)
+  taxRatePercent  Decimal      @default(18.00) @db.Decimal(5, 2)
+  sacCode         String       @default("999319") @db.VarChar(16)
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  carePlans CarePlan[]
+  bookings  Booking[]
+
+  @@index([isActive, carePackType])
+  @@map("care_services")
+}
+
+model CarePlan {
+  id                       String         @id @default(uuid()) @db.Char(36)
+  customerId               String         @db.Char(36)
+  familyMemberId           String         @db.Char(36)
+  careServiceId            String         @db.Char(36)
+  title                    String         @db.VarChar(150)
+  goalsSummary             String?        @db.Text
+  scheduleNotes            String?        @db.Text
+  scheduledMedicationsJson Json?
+  status                   CarePlanStatus @default(ACTIVE)
+  startDate                DateTime       @db.Date
+  endDate                  DateTime?      @db.Date
+  deletedAt                DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  customer     CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  familyMember FamilyMember    @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  careService  CareService     @relation(fields: [careServiceId], references: [id], onDelete: Restrict)
+  tasks        CarePlanTask[]
+  bookings     Booking[]
+
+  @@index([customerId, status, deletedAt])
+  @@index([familyMemberId, status])
+  @@map("care_plans")
+}
+
+model CarePlanTask {
+  id           String   @id @default(uuid()) @db.Char(36)
+  carePlanId   String   @db.Char(36)
+  title        String   @db.VarChar(150)
+  instructions String?  @db.Text
+  category     String   @default("WELLNESS") @db.VarChar(48)
+  isMandatory  Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  carePlan   CarePlan    @relation(fields: [carePlanId], references: [id], onDelete: Cascade)
+  visitTasks VisitTask[]
+
+  @@index([carePlanId, isActive, sortOrder])
+  @@map("care_plan_tasks")
+}
+
+// ============================================================================
+// 5. BOOKINGS & ASSIGNMENTS
+// ============================================================================
+
+model Booking {
+  id                  String          @id @default(uuid()) @db.Char(36)
+  bookingNumber       String          @unique @db.VarChar(32)
+  customerId          String          @db.Char(36)
+  familyMemberId      String          @db.Char(36)
+  addressId           String          @db.Char(36)
+  careServiceId       String          @db.Char(36)
+  carePlanId          String?         @db.Char(36)
+  recurrenceGroupId   String?         @db.Char(36)
+  carePackType        CarePackType
+  packCycleMonth      String?         @db.VarChar(7)
+  status              BookingStatus   @default(PENDING_PAYMENT)
+  scheduledDate       DateTime        @db.Date
+  slotWindow          VisitSlotWindow
+  specialInstructions String?         @db.Text
+  subtotalAmount      Decimal         @db.Decimal(10, 2)
+  taxAmount           Decimal         @db.Decimal(10, 2)
+  totalAmount         Decimal         @db.Decimal(10, 2)
+  version             Int             @default(1)
+  cancelledAt         DateTime?
+  cancellationReason  String?         @db.VarChar(300)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  customer      CustomerProfile        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  familyMember  FamilyMember           @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  address       CustomerAddress        @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  careService   CareService            @relation(fields: [careServiceId], references: [id], onDelete: Restrict)
+  carePlan      CarePlan?              @relation(fields: [carePlanId], references: [id], onDelete: SetNull)
+  statusHistory BookingStatusHistory[]
+  assignments   BookingAssignment[]
+  visit         Visit?
+  payments      Payment[]
+
+  @@index([customerId, status, scheduledDate])
+  @@index([familyMemberId, scheduledDate])
+  @@index([recurrenceGroupId, packCycleMonth])
+  @@index([status, scheduledDate])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id          String         @id @default(uuid()) @db.Char(36)
+  bookingId   String         @db.Char(36)
+  fromStatus  BookingStatus?
+  toStatus    BookingStatus
+  changedById String?        @db.Char(36)
+  reason      String?        @db.VarChar(300)
+  createdAt   DateTime       @default(now())
+
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  changedBy User?   @relation("BookingStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_histories")
+}
+
+model BookingAssignment {
+  id               String    @id @default(uuid()) @db.Char(36)
+  bookingId        String    @db.Char(36)
+  associateId      String    @db.Char(36)
+  assignedById     String    @db.Char(36)
+  isPreferredMatch Boolean   @default(false)
+  isActive         Boolean   @default(true)
+  assignmentNote   String?   @db.VarChar(300)
+  assignedAt       DateTime  @default(now())
+  unassignedAt     DateTime?
+
+  booking    Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  associate  AssociateProfile @relation(fields: [associateId], references: [id], onDelete: Restrict)
+  assignedBy User             @relation("BookingAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, isActive])
+  @@index([associateId, isActive, assignedAt])
+  @@map("booking_assignments")
+}
+
+// ============================================================================
+// 6. VISITS & HEALTH OBSERVATIONS
+// ============================================================================
+
+model Visit {
+  id                  String          @id @default(uuid()) @db.Char(36)
+  bookingId           String          @unique @db.Char(36)
+  familyMemberId      String          @db.Char(36)
+  associateId         String?         @db.Char(36)
+  status              VisitStatus     @default(SCHEDULED)
+  scheduledDate       DateTime        @db.Date
+  slotWindow          VisitSlotWindow
+  checkedInAt         DateTime?
+  checkedOutAt        DateTime?
+  handoverNoteForNext String?         @db.Text
+  summaryReportText   String?         @db.Text
+  isReportPublished   Boolean         @default(false)
+  publishedAt         DateTime?
+  version             Int             @default(1)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  familyMember      FamilyMember       @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  associate         AssociateProfile?  @relation(fields: [associateId], references: [id], onDelete: SetNull)
+  tasks             VisitTask[]
+  notes             VisitNote[]
+  photos            VisitPhoto[]
+  locations         VisitLocation[]
+  vitalRecords      VitalRecord[]
+  medicationRecords MedicationRecord[]
+  sosEvents         SosEvent[]
+  aiRequests        AiRequest[]
+  aiSummary         AiSummary?
+
+  @@index([associateId, status, scheduledDate])
+  @@index([familyMemberId, status, scheduledDate])
+  @@index([status, scheduledDate])
+  @@map("visits")
+}
+
+model VisitTask {
+  id             String    @id @default(uuid()) @db.Char(36)
+  visitId        String    @db.Char(36)
+  carePlanTaskId String?   @db.Char(36)
+  title          String    @db.VarChar(150)
+  instructions   String?   @db.Text
+  isCompleted    Boolean   @default(false)
+  completedAt    DateTime?
+  notes          String?   @db.VarChar(300)
+  sortOrder      Int       @default(0)
+
+  visit        Visit         @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  carePlanTask CarePlanTask? @relation(fields: [carePlanTaskId], references: [id], onDelete: SetNull)
+
+  @@index([visitId, sortOrder])
+  @@map("visit_tasks")
+}
+
+model VisitNote {
+  id           String   @id @default(uuid()) @db.Char(36)
+  visitId      String   @db.Char(36)
+  authorUserId String   @db.Char(36)
+  category     String   @default("OBSERVATION") @db.VarChar(48)
+  content      String   @db.Text
+  createdAt    DateTime @default(now())
+
+  visit  Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  author User  @relation("VisitNoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([visitId, createdAt])
+  @@map("visit_notes")
+}
+
+model VisitPhoto {
+  id           String   @id @default(uuid()) @db.Char(36)
+  visitId      String   @db.Char(36)
+  uploadedById String   @db.Char(36)
+  storageKey   String   @db.VarChar(300)
+  caption      String?  @db.VarChar(200)
+  createdAt    DateTime @default(now())
+
+  visit      Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  uploadedBy User  @relation("VisitPhotoUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([visitId, createdAt])
+  @@map("visit_photos")
+}
+
+model VisitLocation {
+  id                String                 @id @default(uuid()) @db.Char(36)
+  visitId           String                 @db.Char(36)
+  eventType         VisitLocationEventType
+  latitude          Decimal                @db.Decimal(10, 7)
+  longitude         Decimal                @db.Decimal(10, 7)
+  accuracyMeters    Decimal?               @db.Decimal(8, 2)
+  distanceFromHomeM Decimal                @db.Decimal(10, 2)
+  isWithinGeofence  Boolean
+  adminOverrideById String?                @db.Char(36)
+  overrideReason    String?                @db.VarChar(300)
+  recordedAt        DateTime               @default(now())
+
+  visit           Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  adminOverrideBy User? @relation("LocationAdminOverride", fields: [adminOverrideById], references: [id], onDelete: SetNull)
+
+  @@index([visitId, eventType, recordedAt])
+  @@map("visit_locations")
+}
+
+model VitalRecord {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  visitId            String   @db.Char(36)
+  familyMemberId     String   @db.Char(36)
+  recordedById       String   @db.Char(36)
+  systolicBp         Int?
+  diastolicBp        Int?
+  heartRateBpm       Int?
+  spo2Percent        Int?
+  temperatureC       Decimal? @db.Decimal(4, 1)
+  bloodGlucoseMgDl   Decimal? @db.Decimal(6, 2)
+  weightKg           Decimal? @db.Decimal(5, 2)
+  notes              String?  @db.VarChar(300)
+  recordedAt         DateTime @default(now())
+
+  visit        Visit        @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  familyMember FamilyMember @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("VitalRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([familyMemberId, recordedAt])
+  @@index([visitId, recordedAt])
+  @@map("vital_records")
+}
+
+/// Documents scheduled medication intake observed during a visit (documentation only, never prescribing).
+model MedicationRecord {
+  id                 String                 @id @default(uuid()) @db.Char(36)
+  visitId            String                 @db.Char(36)
+  familyMemberId     String                 @db.Char(36)
+  recordedById       String                 @db.Char(36)
+  medicationName     String                 @db.VarChar(150)
+  dosageLabel        String                 @db.VarChar(80)
+  scheduledTimeLabel String?                @db.VarChar(60)
+  status             MedicationIntakeStatus
+  documentationNote  String?                @db.VarChar(300)
+  recordedAt         DateTime               @default(now())
+
+  visit        Visit        @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  familyMember FamilyMember @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("MedicationRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([visitId, recordedAt])
+  @@index([familyMemberId, recordedAt])
+  @@map("medication_records")
+}
+
+// ============================================================================
+// 7. EMERGENCY (SOS)
+// ============================================================================
+
+model SosEvent {
+  id              String      @id @default(uuid()) @db.Char(36)
+  visitId         String?     @db.Char(36)
+  familyMemberId  String      @db.Char(36)
+  triggeredById   String      @db.Char(36)
+  severity        SosSeverity @default(CRITICAL)
+  status          SosStatus   @default(TRIGGERED)
+  reason          String      @db.Text
+  latitude        Decimal?    @db.Decimal(10, 7)
+  longitude       Decimal?    @db.Decimal(10, 7)
+  triggeredAt     DateTime    @default(now())
+  resolvedAt      DateTime?
+  resolvedById    String?     @db.Char(36)
+  resolutionNotes String?     @db.Text
+
+  visit            Visit?               @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  familyMember     FamilyMember         @relation(fields: [familyMemberId], references: [id], onDelete: Restrict)
+  triggeredBy      User                 @relation("SosTriggeredBy", fields: [triggeredById], references: [id], onDelete: Restrict)
+  resolvedBy       User?                @relation("SosResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  notifications    SosNotification[]
+  acknowledgements SosAcknowledgement[]
+
+  @@index([status, triggeredAt])
+  @@index([familyMemberId, triggeredAt])
+  @@map("sos_events")
+}
+
+model SosNotification {
+  id                String              @id @default(uuid()) @db.Char(36)
+  sosEventId        String              @db.Char(36)
+  channel           NotificationChannel
+  targetRole        String              @db.VarChar(48)
+  recipientName     String              @db.VarChar(120)
+  recipientMasked   String              @db.VarChar(48)
+  deliveryStatus    DeliveryStatus      @default(QUEUED)
+  providerMessageId String?             @db.VarChar(128)
+  sentAt            DateTime            @default(now())
+
+  sosEvent SosEvent @relation(fields: [sosEventId], references: [id], onDelete: Cascade)
+
+  @@index([sosEventId, sentAt])
+  @@map("sos_notifications")
+}
+
+model SosAcknowledgement {
+  id               String   @id @default(uuid()) @db.Char(36)
+  sosEventId       String   @db.Char(36)
+  acknowledgedById String   @db.Char(36)
+  actorRole        UserRole
+  note             String?  @db.VarChar(300)
+  acknowledgedAt   DateTime @default(now())
+
+  sosEvent       SosEvent @relation(fields: [sosEventId], references: [id], onDelete: Cascade)
+  acknowledgedBy User     @relation("SosAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: Restrict)
+
+  @@index([sosEventId, acknowledgedAt])
+  @@map("sos_acknowledgements")
+}
+
+// ============================================================================
+// 8. PAYMENTS & BILLING
+// ============================================================================
+
+model Payment {
+  id                    String        @id @default(uuid()) @db.Char(36)
+  customerId            String        @db.Char(36)
+  bookingId             String?       @db.Char(36)
+  recurrenceGroupId     String?       @db.Char(36)
+  idempotencyKey        String        @unique @db.VarChar(128)
+  gatewayProvider       String        @default("RAZORPAY") @db.VarChar(32)
+  gatewayOrderId        String        @unique @db.VarChar(128)
+  gatewayPaymentId      String?       @unique @db.VarChar(128)
+  amount                Decimal       @db.Decimal(10, 2)
+  currency              String        @default("INR") @db.Char(3)
+  status                PaymentStatus @default(CREATED)
+  rawWebhookPayloadJson Json?
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  booking  Booking?        @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  invoice  Invoice?
+  refunds  Refund[]
+
+  @@index([customerId, status, createdAt])
+  @@index([recurrenceGroupId])
+  @@map("payments")
+}
+
+model Invoice {
+  id              String   @id @default(uuid()) @db.Char(36)
+  invoiceNumber   String   @unique @db.VarChar(48)
+  paymentId       String   @unique @db.Char(36)
+  customerId      String   @db.Char(36)
+  subtotalAmount  Decimal  @db.Decimal(10, 2)
+  cgstAmount      Decimal  @db.Decimal(10, 2)
+  sgstAmount      Decimal  @db.Decimal(10, 2)
+  taxAmount       Decimal  @db.Decimal(10, 2)
+  totalAmount     Decimal  @db.Decimal(10, 2)
+  sacCode         String   @default("999319") @db.VarChar(16)
+  customerGstin   String?  @db.VarChar(20)
+  carebridgeGstin String   @db.VarChar(20)
+  issuedAt        DateTime @default(now())
+  pdfStorageKey   String?  @db.VarChar(300)
+
+  payment  Payment         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, issuedAt])
+  @@map("invoices")
+}
+
+model Refund {
+  id              String       @id @default(uuid()) @db.Char(36)
+  paymentId       String       @db.Char(36)
+  gatewayRefundId String?      @unique @db.VarChar(128)
+  amount          Decimal      @db.Decimal(10, 2)
+  reason          String       @db.VarChar(300)
+  status          RefundStatus @default(REQUESTED)
+  initiatedById   String       @db.Char(36)
+  processedAt     DateTime?
+  createdAt       DateTime     @default(now())
+
+  payment     Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  initiatedBy User    @relation("RefundInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@map("refunds")
+}
+
+// ============================================================================
+// 9. COMMUNICATION
+// ============================================================================
+
+model Notification {
+  id        String              @id @default(uuid()) @db.Char(36)
+  userId    String              @db.Char(36)
+  title     String              @db.VarChar(150)
+  body      String              @db.Text
+  type      String              @db.VarChar(64)
+  channel   NotificationChannel @default(PUSH)
+  dataJson  Json?
+  isRead    Boolean             @default(false)
+  readAt    DateTime?
+  sentAt    DateTime            @default(now())
+  createdAt DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id              String   @id @default(uuid()) @db.Char(36)
+  userId          String   @unique @db.Char(36)
+  pushEnabled     Boolean  @default(true)
+  smsEnabled      Boolean  @default(true)
+  emailEnabled    Boolean  @default(true)
+  whatsappEnabled Boolean  @default(false)
+  sosVoiceEnabled Boolean  @default(true)
+  quietHoursStart String?  @db.VarChar(5)
+  quietHoursEnd   String?  @db.VarChar(5)
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model DeviceToken {
+  id         String         @id @default(uuid()) @db.Char(36)
+  userId     String         @db.Char(36)
+  platform   DevicePlatform
+  token      String         @unique @db.VarChar(512)
+  deviceName String?        @db.VarChar(120)
+  isActive   Boolean        @default(true)
+  lastUsedAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@map("device_tokens")
+}
+
+// ============================================================================
+// 10. AI GOVERNANCE
+// ============================================================================
+
+model AiRequest {
+  id                    String          @id @default(uuid()) @db.Char(36)
+  visitId               String          @db.Char(36)
+  requestedById         String          @db.Char(36)
+  modelName             String          @db.VarChar(64)
+  promptTemplateVersion String          @db.VarChar(32)
+  piiSanitized          Boolean         @default(true)
+  status                AiRequestStatus @default(PENDING)
+  latencyMs             Int?
+  tokenUsageJson        Json?
+  errorMessage          String?         @db.VarChar(500)
+  createdAt             DateTime        @default(now())
+
+  visit       Visit      @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  requestedBy User       @relation("AiRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  aiSummary   AiSummary?
+
+  @@index([visitId, createdAt])
+  @@index([status, createdAt])
+  @@map("ai_requests")
+}
+
+model AiSummary {
+  id                       String    @id @default(uuid()) @db.Char(36)
+  visitId                  String    @unique @db.Char(36)
+  aiRequestId              String    @unique @db.Char(36)
+  summaryText              String    @db.Text
+  highlightsJson           Json
+  followUpObservationsJson Json
+  disclaimerLabel          String    @default("AI-assisted wellness summary reviewed by a CareBridge coordinator. Not a medical diagnosis.") @db.VarChar(255)
+  requiresHumanReview      Boolean   @default(true)
+  isPublishedToFamily      Boolean   @default(false)
+  publishedAt              DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  visit         Visit            @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  aiRequest     AiRequest        @relation(fields: [aiRequestId], references: [id], onDelete: Restrict)
+  reviewRecords AiReviewRecord[]
+
+  @@index([requiresHumanReview, isPublishedToFamily])
+  @@map("ai_summaries")
+}
+
+model AiReviewRecord {
+  id           String           @id @default(uuid()) @db.Char(36)
+  aiSummaryId  String           @db.Char(36)
+  reviewerId   String           @db.Char(36)
+  reviewerRole UserRole
+  decision     AiReviewDecision
+  originalText String           @db.Text
+  editedText   String?          @db.Text
+  reviewNotes  String?          @db.VarChar(500)
+  reviewedAt   DateTime         @default(now())
+
+  aiSummary AiSummary @relation(fields: [aiSummaryId], references: [id], onDelete: Cascade)
+  reviewer  User      @relation("AiReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([aiSummaryId, reviewedAt])
+  @@map("ai_review_records")
+}

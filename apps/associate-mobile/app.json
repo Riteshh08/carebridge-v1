@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "CareBridge Associate",
+    "slug": "carebridge-associate",
+    "scheme": "carebridge-associate",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "CareBridge Associate verifies your GPS proximity within 200m of the elder's home during visit check-in and check-out."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "CareBridge Associate uses the camera to capture visit wellness photos and KYC verification documents."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F766E"
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.carebridge.associate"
+    },
+    "android": {
+      "package": "in.carebridge.associate",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS"
+      ]
+    }
+  }
+}
