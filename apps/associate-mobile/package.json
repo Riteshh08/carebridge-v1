@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "esbuild tests/associate-app.spec.ts tests/components.spec.tsx --bundle --platform=node --format=esm --define:__DEV__=false --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --alias:react-native=./tests/rn-stub.ts --alias:@react-native-async-storage/async-storage=./tests/async-storage-stub.ts --alias:expo-secure-store=./tests/secure-store-stub.ts --outdir=dist-test && node --test dist-test/*.spec.js",
+    "eas-build-post-install": "pnpm --filter @carebridge/shared-types build && pnpm --filter @carebridge/shared-validation build",
     "clean": "node -e \"const fs=require('fs'); fs.rmSync('dist-test',{recursive:true,force:true}); fs.rmSync('.expo',{recursive:true,force:true});\""
   },
   "dependencies": {

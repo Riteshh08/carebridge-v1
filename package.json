@@ -17,7 +17,8 @@
     "clean": "turbo run clean",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
-    "infra:logs": "docker compose logs -f"
+    "infra:logs": "docker compose logs -f",
+    "eas-build-post-install": "pnpm --filter @carebridge/shared-types build && pnpm --filter @carebridge/shared-validation build"
   },
   "devDependencies": {
     "turbo": "^2.3.3",
